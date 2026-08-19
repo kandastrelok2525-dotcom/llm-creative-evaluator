@@ -1,0 +1,21 @@
+# Секреты и окружение
+.env
+.env.local
+
+# Виртуальное окружение Python
+.venv/
+venv/
+env/
+
+# Python кэш
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Настройки IDE
+.vscode/
+.idea/
+
+# Данные
+data/processed/
+data/eval_sets/
