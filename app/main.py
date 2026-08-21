@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from dotenv import load_dotenv
 from jinja2 import Environment, FileSystemLoader
-from openai import OpenAI, APIError, APIConnectionError
+from openai import OpenAI, APIConnectionError, APIError
 from pydantic import ValidationError
 
 from app.schemas import EvaluationResponse
@@ -20,7 +20,58 @@ def load_json(filepath):
     with open(filepath, "r", encoding="utf-8") as f:
         return json.load(f)
 
-# === ГЛАВНАЯ БИЗНЕС-ЛОГИКА (Теперь её можно импортировать в Streamlit) ===
+def preprocess_raw_input(raw_brief: str, raw_creatives: str, model_name: str = "qwen2.5:7b") -> tuple[dict, list]:
+    """
+    Преобразует сырой, неструктурированный текст в строгие JSON-объекты.
+    """
+    client = OpenAI(api_key="ollama", base_url="http://localhost:11434/v1")
+    
+    system_prompt = """Ты — строгий ассистент по извлечению данных. Твоя задача — преобразовать сырой текст в строгий JSON.
+    Никаких объяснений, никаких вступлений, никакого markdown (без ```json). Только валидный JSON.
+    Структура ответа должна быть строго такой:
+    {
+      "brief": {
+        "objective": "цель проекта",
+        "target_audience": "целевая аудитория",
+        "key_message": "ключевое сообщение",
+        "constraints": ["ограничение 1", "ограничение 2"]
+      },
+      "creatives": [
+        {"creative_id": "cr_1", "title": "название", "description": "описание"}
+      ]
+    }
+    Если каких-то данных нет, оставляй пустые строки, но сохраняй структуру ключей."""
+    
+    user_prompt = f"Сырой текст брифа:\n{raw_brief}\n\nСырые описания креативов:\n{raw_creatives}"
+    
+    try:
+        response = client.chat.completions.create(
+            model=model_name,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}
+            ],
+            temperature=0.0,
+            response_format={"type": "json_object"}
+        )
+        raw_json = response.choices[0].message.content
+        
+        # Агрессивная очистка от markdown-оберток
+        raw_json = raw_json.strip()
+        if raw_json.startswith("```json"): raw_json = raw_json[7:]
+        if raw_json.startswith("```"): raw_json = raw_json[3:]
+        if raw_json.endswith("```"): raw_json = raw_json[:-3]
+        raw_json = raw_json.strip()
+        
+        parsed = json.loads(raw_json)
+        return parsed.get("brief", {}), parsed.get("creatives", [])
+        
+    except json.JSONDecodeError as e:
+        raise ValueError(f"LLM вернула невалидный JSON. Сырой ответ: {raw_json}")
+    except Exception as e:
+        raise RuntimeError(f"Ошибка при вызове LLM: {e}")
+
+# === ГЛАВНАЯ БИЗНЕС-ЛОГИКА ===
 def evaluate_creatives(brief_data: dict, creatives_data: list, model_name: str = "qwen2.5:7b") -> EvaluationResponse:
     """
     Принимает словари/списки данных, отправляет в LLM и возвращает валидированный Pydantic-объект.
@@ -54,31 +105,8 @@ def evaluate_creatives(brief_data: dict, creatives_data: list, model_name: str =
     except APIError as e:
         raise RuntimeError(f"Ошибка API: {e.status_code} - {e.message}")
 
-    # Валидация
+    # Валидация (вот здесь твой код обрывался ранее)
     try:
         return EvaluationResponse.model_validate_json(llm_output)
     except ValidationError as e:
-        raise ValueError(f"LLM вернула невалидный JSON. Ошибка Pydantic: {e}\nСырой ответ: {llm_output}")
-
-
-# === ТОЧКА ВХОДА ДЛЯ КОНСОЛИ (Чтобы мы могли тестировать скрипт напрямую) ===
-def main():
-    print("🚀 Запуск пайплайна оценки креативов (CLI Mode)...")
-    try:
-        brief = load_json(BASE_DIR / "data" / "raw" / "sample_brief.json")
-        creatives = load_json(BASE_DIR / "data" / "raw" / "sample_creatives.json")
-        
-        print("📡 Отправляем запрос к локальной Ollama...")
-        result = evaluate_creatives(brief, creatives, model_name="qwen2.5:7b")
-        
-        print("✅ Успешно! Pydantic принял JSON.")
-        print(f"📊 Обработано креативов: {len(result.results)}")
-        for res in result.results:
-            print(f"   - {res.creative_id}: {res.verdict} (Score: {res.total_score})")
-            print(f"     Feedback: {res.feedback}")
-            
-    except Exception as e:
-        print(f"❌ Критическая ошибка: {e}")
-
-if __name__ == "__main__":
-    main()
+        raise ValueError(f"Ошибка валидации Pydantic. LLM вернула не тот формат. Ошибка: {e}\nСырой ответ LLM: {llm_output}")
