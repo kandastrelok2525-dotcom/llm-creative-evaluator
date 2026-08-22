@@ -1,179 +1,182 @@
+Вот полностью переписанный README на английском. Сохранил всю техническую суть, усилил инженерный тон (как любят на HN) и обновил ссылку под новый ник `strelok25-dev`.
+
+```markdown
 # CreativeAudit
 
-**Автоматическая проверка рекламных креативов на соответствие брифу с помощью локальной LLM.**
+**Automated ad creative evaluation against a brief using a local LLM.**
 
-Система принимает бриф и креативы, собирает точный промпт, получает оценку от языковой модели, жёстко валидирует ответ и возвращает вердикт **PASS / NEEDS_REVISION / FAIL**, взвешенный скор и объяснение.
+CreativeAudit takes a brief + creatives, builds a precise prompt, gets a structured evaluation from a language model, strictly validates the response, and returns a clear verdict (**PASS / NEEDS_REVISION / FAIL**), weighted score, and explanation.
 
-Это не «ещё один чат с ИИ». Это пайплайн первичной проверки: машина отлавливает рутинные и критические нарушения, человеку остаются только спорные кейсы.
-
----
-
-## Интерфейс
-
-![Дашборд CreativeAudit](docs/screen_dashboard.jpg)
-
-*Сводные метрики кампании, карточки креативов с вердиктом, детальными баллами и объяснением модели. Режим «умного ввода» превращает свободный текст в структурированный JSON с проверкой человеком до запуска оценки.*
+This is not "just another AI chat". It is a production-oriented first-pass review pipeline: the machine catches routine and critical violations so humans only need to look at the borderline cases.
 
 ---
 
-## Проблема
+## Interface
 
-Первичная проверка креативов — ручная, дорогая и нестабильная рутина:
+![CreativeAudit Dashboard](docs/screen_dashboard.jpg)
 
-- Арт-директор тратит 20–40 минут на один макет: сверяет обязательные элементы, запрещённые приёмы, тональность.
-- В кампании 10–30 креативов — это часы работы, которая плохо масштабируется.
-- Человек устаёт и «замыливает глаз»: нарушения пропускаются.
-- Нарушение брендбука, ушедшее в публикацию, — репутационные и юридические риски.
-
-### Почему не просто спросить ChatGPT
-
-Обычный чат:
-
-- каждый раз отвечает по-разному и в разном формате;
-- «забывает» часть правил или галлюцинирует структуру;
-- не возвращает машиночитаемый результат, который можно сохранить, сравнить или передать дальше;
-- отправляет данные заказчика во внешнее облако.
-
-Для компании это означает непредсказуемое качество, отсутствие аудита и невозможность встроить проверку в производственный процесс.
+*Campaign summary metrics, creative cards with verdict, detailed scores and model explanation. Smart-input mode converts free-form text into structured JSON with human review before evaluation starts.*
 
 ---
 
-## Решение
+## The Problem
 
-Пайплайн, который выполняет первичную проверку автоматически и одинаково на каждом запуске:
+Manual first-pass creative review is slow, expensive and inconsistent:
 
-1. Принимает бриф и креативы — в JSON или в свободном тексте.
-2. Собирает промпт по Jinja2-шаблону с учётом ограничений именно этого брифа.
-3. Отправляет запрос в LLM (локально через Ollama).
-4. Жёстко валидирует ответ по Pydantic-схеме. Невалидный ответ не подменяет результат — он обрабатывается как ошибка.
-5. Считает взвешенный скор, выставляет вердикт и отдаёт структурированный отчёт.
+- An art director spends 20–40 minutes per creative checking mandatory elements, forbidden techniques and tone of voice.
+- A campaign with 10–30 creatives turns into hours of work that does not scale.
+- People get tired and miss violations ("eye fatigue").
+- A brand-book violation that reaches production creates reputational and legal risk.
 
-**Что получает пользователь в интерфейсе:**
+### Why not just ask ChatGPT?
 
-- три режима входа: загрузка JSON, тестовый пример, свободный текст («умный ввод»);
-- дашборд со сводными метриками (проверено / прошли / средний балл);
-- карточки креативов с вердиктом, детальными баллами и объяснением модели;
-- экспорт отчёта в JSON и Excel для аудита и передачи команде.
+A plain chat:
 
-**Итог для команды:** время первичной проверки сокращается с десятков минут до секунд на креатив, качество становится стабильным, риск «проскочившего» нарушения падает.
+- answers differently every time and in different formats;
+- forgets rules or hallucinates structure;
+- does not return machine-readable output that can be stored, compared or passed downstream;
+- sends client data to an external cloud.
+
+For a company this means unpredictable quality, no audit trail and zero chance of embedding the check into a production workflow.
 
 ---
 
-## Как это работает
+## The Solution
 
-### Основной пайплайн
+A pipeline that performs the first-pass review automatically and identically on every run:
+
+1. Accepts a brief and creatives — as JSON or free-form text.
+2. Builds the prompt from a Jinja2 template using the constraints of that specific brief.
+3. Sends the request to a local LLM (via Ollama).
+4. Strictly validates the response against a Pydantic schema. An invalid response is treated as an error — it never becomes a fake score.
+5. Calculates a weighted score, assigns a verdict and returns a structured report.
+
+**What the user gets in the interface:**
+
+- Three input modes: JSON upload, demo example, free-form text ("smart input")
+- Dashboard with campaign-level metrics (checked / passed / average score)
+- Creative cards with verdict, detailed scores and model explanation
+- Export to JSON and Excel for audit and hand-off to the team
+
+**Result for the team:** first-pass review time drops from tens of minutes to seconds per creative, quality becomes consistent, and the risk of a missed violation falls sharply.
+
+---
+
+## How It Works
+
+### Main pipeline
 
 ```text
-Бриф + креативы              Промпт-шаблоны
-(data/raw/*.json)            (prompts/*.j2)
-        │                          │
-        └─────────────────────────┘
-                   ▼
-         ┌─────────────────────┐
-         │     app/main.py     │
-         │ 1. Валидация входа  │
-         │ 2. Сборка промпта   │
-         │ 3. Запрос к LLM     │
-         │ 4. Валидация ответа │
-         │ 5. Скор + вердикт   │
-         └──────────┬──────────┘
-                   ▼
-        demo/streamlit_app.py
-     (тонкий слой визуализации)
+Brief + creatives              Prompt templates
+(data/raw/*.json)              (prompts/*.j2)
+        │                            │
+        └────────────────────────────┘
+                     ▼
+           ┌─────────────────────┐
+           │     app/main.py     │
+           │ 1. Input validation │
+           │ 2. Prompt assembly  │
+           │ 3. LLM call         │
+           │ 4. Response validation │
+           │ 5. Score + verdict  │
+           └──────────┬──────────┘
+                      ▼
+           demo/streamlit_app.py
+        (thin visualization layer)
 ```
 
-### Режим «умного ввода» (двухступенчатый пайплайн)
+### Smart-input mode (two-stage pipeline)
 
-Менеджеры редко пишут JSON. Они кидают куски переписки и описания. Поэтому сначала LLM выступает как экстрактор сущностей и превращает сырой текст в структурированный JSON. Пользователь видит промежуточный результат и может его поправить (human-in-the-loop). Только после подтверждения данные идут в основной пайплайн оценки. Это исключает галлюцинации на этапе входа.
+Managers rarely write clean JSON. They paste chat fragments and rough descriptions. So first an LLM acts as an entity extractor and turns the raw text into structured JSON. The user sees the intermediate result and can correct it (human-in-the-loop). Only after confirmation does the data enter the main evaluation pipeline. This prevents hallucinations at the input stage.
 
 ```text
-Свободный текст --> LLM-экстрактор --> Структурированный JSON ^
-                                              |               |
-                                              v               |
-                                    [Проверка человеком]      |
-                                       |          |           |
-                                      OK        Правки ───────┘
-                                       |
-                                       v
-                               Основной пайплайн
+Free-form text --> LLM extractor --> Structured JSON ^
+                                           |               |
+                                           v               |
+                                 [Human review]            |
+                                    |          |           |
+                                   OK        Edits ────────┘
+                                    |
+                                    v
+                            Main evaluation pipeline
 ```
 
 ---
 
-## Архитектура
+## Architecture
 
-| Модуль | Ответственность |
-|---|---|
-| `app/schemas.py` | Строгие контракты входа и выхода (Pydantic v2) |
-| `app/main.py` | Оркестрация пайплайна: сборка промпта, вызов LLM, валидация, скоринг |
-| `prompts/*.j2` | Промпты как код — версионируются и правятся отдельно от приложения |
-| `data/raw/` | Тестовые наборы: эталонный бриф + креативы с известными нарушениями |
-| `demo/streamlit_app.py` | Тонкий веб-интерфейс для демонстрации и ручного прогона |
-| `tests/` | 38 юнит-тестов: схемы и бизнес-логика, LLM изолирована моками |
+| Module                  | Responsibility                                              |
+|-------------------------|-------------------------------------------------------------|
+| `app/schemas.py`        | Strict input/output contracts (Pydantic v2)                 |
+| `app/main.py`           | Pipeline orchestration: prompt assembly, LLM call, validation, scoring |
+| `prompts/*.j2`          | Prompts as code — versioned and editable independently of the app |
+| `data/raw/`             | Test sets: reference brief + creatives with known violations |
+| `demo/streamlit_app.py` | Thin web UI for demo and manual runs                        |
+| `tests/`                | 38 unit tests: schemas + business logic, LLM mocked         |
 
-Интерфейс полностью отделён от логики. Веб-приложение только вызывает функции оценки и показывает результат. Бизнес-логика тестируема и может работать без интерфейса (из API, CLI или другого сервиса).
-
----
-
-## Модель данных
-
-Все контракты описаны на Pydantic v2. Схема передаётся модели как часть инструкции — это снижает вероятность структурных галлюцинаций.
-
-**EvaluationResult** — ответ системы по одному креативу:
-
-| Поле | Смысл |
-|---|---|
-| `creative_id` | ID креатива из входных данных |
-| `brand_alignment` | Соответствие бренду и тональности (1–10) |
-| `constraint_compliance` | Соблюдение ограничений: бинарно 10 (всё ок) или 0 (есть нарушение) |
-| `message_clarity` | Чёткость ключевого сообщения (1–10) |
-| `total_score` | Взвешенный итог: brand × 0.4 + compliance × 0.3 + clarity × 0.3 |
-| `verdict` | PASS / NEEDS_REVISION / FAIL |
-| `feedback` | Объяснение модели с указанием конкретных фактов |
-
-Диапазоны и типы жёстко заданы на уровне схемы: ответ с оценкой 15 или вердиктом «MAYBE» физически не пройдёт валидацию.
+The interface is completely separated from the logic. The web app only calls evaluation functions and displays results. The business logic is testable and can run without any UI (from API, CLI or another service).
 
 ---
 
-## Ключевые инженерные решения
+## Data Model
 
-**1. Промпты как код (Jinja2, отдельные файлы)**  
-Можно версионировать, A/B-тестировать и править без пересборки приложения.
+All contracts are defined with Pydantic v2. The schema is passed to the model as part of the instruction — this reduces structural hallucinations.
 
-**2. Pydantic как жёсткий контракт с LLM**  
-Модель недетерминирована. Схема гарантирует, что дальше по пайплайну пойдёт только валидная структура.
+**EvaluationResult** — system response for one creative:
 
-**3. Бинарная шкала для соблюдения ограничений (0 или 10)**  
-Нарушение запретного элемента — это факт, а не степень. «Немного нарушил брендбук» не существует. Бинарность убирает субъективность модели в самом рискованном критерии.
+| Field                   | Meaning                                                                 |
+|-------------------------|-------------------------------------------------------------------------|
+| `creative_id`           | ID of the creative from input data                                      |
+| `brand_alignment`       | Brand & tone match (1–10)                                               |
+| `constraint_compliance` | Constraint adherence: binary 10 (all good) or 0 (violation present)     |
+| `message_clarity`       | Clarity of the key message (1–10)                                       |
+| `total_score`           | Weighted total: brand × 0.4 + compliance × 0.3 + clarity × 0.3          |
+| `verdict`               | PASS / NEEDS_REVISION / FAIL                                            |
+| `feedback`              | Model explanation with concrete facts                                   |
 
-**4. Взвешенный скоринг**  
-Соответствие бренду и ограничениям важнее субъективной «чёткости сообщения». Веса вынесены в код и легко меняются под конкретного заказчика.
-
-**5. Локальный инференс через Ollama**  
-Воспроизводимость, отсутствие платных ключей и отправки данных клиента наружу. Архитектура агностична к модели: переключение между `qwen2.5:7b`, `qwen2.5:14b` и `llama3.2:3b` — одна настройка.
-
-**6. Разделение логики и интерфейса**  
-Streamlit — только визуализация. Логику можно тестировать и вызывать из любого другого места.
+Ranges and types are enforced at the schema level: a response with score 15 or verdict "MAYBE" will physically fail validation.
 
 ---
 
-## Обработка ошибок
+## Key Engineering Decisions
 
-Пайплайн рассчитан на то, что LLM и сеть — ненадёжные компоненты:
+**1. Prompts as code (Jinja2, separate files)**  
+Versionable, A/B-testable and editable without rebuilding the application.
 
-- Модель не запущена или сеть упала — пользователь видит понятное сообщение, приложение не падает.
-- Модель вернула невалидный JSON — это ошибка оценки, а не случайный скор. Плохой ответ никогда не маскируется под результат.
-- Markdown-обёртки и мусор вокруг JSON вычищаются перед парсингом.
-- В режиме «умного ввода» пользователь всегда видит промежуточный результат и может его исправить до запуска оценки.
+**2. Pydantic as a hard contract with the LLM**  
+The model is non-deterministic. The schema guarantees that only a valid structure continues down the pipeline.
+
+**3. Binary scale for constraint compliance (0 or 10)**  
+A forbidden element is a fact, not a degree. There is no such thing as "slightly violated the brand book". Binary scoring removes model subjectivity on the highest-risk criterion.
+
+**4. Weighted scoring**  
+Brand alignment and constraint compliance matter more than subjective "message clarity". Weights live in code and are easy to adjust per client.
+
+**5. Local inference via Ollama**  
+Reproducibility, no paid API keys, no client data leaving the machine. The architecture is model-agnostic: switching between `qwen2.5:7b`, `qwen2.5:14b` and `llama3.2:3b` is a single config change.
+
+**6. Separation of logic and interface**  
+Streamlit is only visualization. The core logic can be tested and called from anywhere else.
 
 ---
 
-## Тестирование
+## Error Handling
 
-38 юнит-тестов (pytest), полный прогон — меньше 2 секунд:
+The pipeline is built for the fact that LLMs and networks are unreliable:
 
-- **Схемы:** параметризованные тесты граничных значений (0/1/10/11), типов полей, недопустимых вердиктов, отсутствующих полей.
-- **Бизнес-логика:** внешняя LLM изолирована моками (`unittest.mock`) — тесты детерминированы, не зависят от сети и не ждут реального инференса. Проверяются happy path, обрыв связи с Ollama, таймауты и галлюцинации структуры ответа.
+- Model is down or network fails → clear user message, application does not crash.
+- Model returns invalid JSON → evaluation error, never a fake score. Bad responses are never masked as results.
+- Markdown wrappers and junk around JSON are cleaned before parsing.
+- In smart-input mode the user always sees the intermediate result and can fix it before evaluation starts.
+
+---
+
+## Testing
+
+38 unit tests (pytest), full run under 2 seconds:
+
+- **Schemas:** parameterized boundary tests (0/1/10/11), field types, illegal verdicts, missing fields.
+- **Business logic:** external LLM is fully mocked (`unittest.mock`) — tests are deterministic, network-independent and do not wait for real inference. Covers happy path, Ollama connection drop, timeouts and structural hallucinations.
 
 ```bash
 pytest
@@ -182,60 +185,63 @@ pytest
 
 ---
 
-## Установка и запуск
+## Installation & Running
 
 ```bash
-# 1. Клонировать и создать окружение
-git clone https://github.com/kandastrelok2525-dotcom/llm-creative-evaluator.git
+# 1. Clone and create environment
+git clone https://github.com/strelok25-dev/llm-creative-evaluator.git
 cd llm-creative-evaluator
 python -m venv .venv
-.venv\Scripts\activate           # Windows
-# source .venv/bin/activate      # macOS / Linux
+source .venv/bin/activate          # macOS / Linux
+# .venv\Scripts\activate           # Windows
 
-# 2. Установить зависимости
+# 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Поднять локальную LLM
+# 3. Start local LLM
 ollama serve
 ollama pull qwen2.5:7b
 
-# 4. Запустить интерфейс
+# 4. Launch the interface
 streamlit run demo/streamlit_app.py
 
-# 5. Прогнать тесты
+# 5. Run tests
 pytest
 ```
+
 ---
 
-## Развёртывание (Docker)
+## Docker Deployment
 
-Приложение упаковано в контейнер. Ollama осознанно остаётся на хосте: модели весят гигабайты, и тащить их в образ нерационально. Контейнер дотягивается до неё через `host.docker.internal`.
+The application is containerized. Ollama stays on the host on purpose: models are multi-gigabyte and pulling them into the image is inefficient. The container reaches Ollama via `host.docker.internal`.
 
 ```bash
-# 1. На хосте: разрешить Ollama принимать подключения извне localhost
-#    Системная переменная OLLAMA_HOST=0.0.0.0, затем перезапустить Ollama
+# 1. On the host: allow Ollama to accept connections from outside localhost
+#    Set OLLAMA_HOST=0.0.0.0, then restart Ollama
 
-# 2. Собрать и запустить (порт открыт только на localhost)
+# 2. Build and run (port bound to localhost only)
 docker compose up --build
 
-# 3. Открыть http://localhost:8501
+# 3. Open http://localhost:8501
 ```
 
-Остановка: `Ctrl+C` или `docker compose down`.
+Stop with `Ctrl+C` or `docker compose down`.
+
 ---
 
 ## Roadmap
 
-- CI/CD: автопрогон тестов при каждом пуше (GitHub Actions)
-- Бенчмарк моделей (qwen2.5 vs llama3.2 vs mistral) по скорости и точности детекции нарушений
-- Поддержка изображений (мультимодальные модели) — оценка самих макетов, а не только описаний
-- История проверок и дашборд аналитики по кампаниям
-- REST API (FastAPI) для интеграции с внешними системами
+- CI/CD: automatic test runs on every push (GitHub Actions)
+- Model benchmark (qwen2.5 vs llama3.2 vs mistral) on speed and violation-detection accuracy
+- Image support (multimodal models) — evaluate the actual layouts, not only text descriptions
+- Evaluation history and campaign analytics dashboard
+- REST API (FastAPI) for integration with external systems
 
 ---
 
-## Автор
+## Author
 
-**Любовь Авдеева** — AI-инженер
+**Lyubov Avdeeva** — AI Engineer
 
-Доменный опыт в рекламном производстве позволяет ставить задачу из реальной боли арт-директоров и продакшн-команд, а не из абстрактных демо-кейсов. Система решает конкретную операционную проблему и демонстрирует полный цикл: формализация бизнес-правил → промпт-инжиниринг → строгая валидация вывода → локальный инференс → продуктовая упаковка.
+Domain experience in advertising production lets me start from the real pain of art directors and production teams rather than abstract demo cases. The system solves a concrete operational problem and demonstrates the full cycle: formalizing business rules → prompt engineering → strict output validation → local inference → product packaging.
+```
