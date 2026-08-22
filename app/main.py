@@ -8,6 +8,8 @@ from pydantic import ValidationError
 
 from app.schemas import EvaluationResponse
 
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434") + "/v1"
+
 # Инициализация окружения и путей
 load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -24,7 +26,7 @@ def preprocess_raw_input(raw_brief: str, raw_creatives: str, model_name: str = "
     """
     Преобразует сырой, неструктурированный текст в строгие JSON-объекты.
     """
-    client = OpenAI(api_key="ollama", base_url="http://localhost:11434/v1")
+    client = OpenAI(api_key="ollama", base_url=OLLAMA_BASE_URL)
     
     system_prompt = """Ты — строгий ассистент по извлечению данных. Твоя задача — преобразовать сырой текст в строгий JSON.
     Никаких объяснений, никаких вступлений, никакого markdown (без ```json). Только валидный JSON.
@@ -86,7 +88,7 @@ def evaluate_creatives(brief_data: dict, creatives_data: list, model_name: str =
     # Клиент для Ollama
     client = OpenAI(
         api_key="ollama",
-        base_url="http://localhost:11434/v1"
+        base_url=OLLAMA_BASE_URL
     )
 
     try:
