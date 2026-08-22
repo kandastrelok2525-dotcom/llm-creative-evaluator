@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 import json
 import sys
 import io
@@ -10,760 +9,293 @@ from datetime import datetime
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.main import evaluate_creatives, preprocess_raw_input
-from app.schemas import EvaluationResponse
 
-MODELS = ["qwen2.5:7b", "qwen2.5:14b", "llama3.2:3b"]
+st.set_page_config(page_title="Creative Audit", layout="wide", page_icon="📊")
 
-st.set_page_config(
-    page_title="Creative Audit",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-if "model_option" not in st.session_state:
-    st.session_state.model_option = MODELS[0]
-
-st.markdown(
-    """
+# ==========================================
+# CSS (обычная строка, без f — фигурные скобки безопасны)
+# ==========================================
+st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap');
-
-:root {
-    --accent: #D4FB88;
-    --accent-hover: #A8D94A;
-    --bg: #E4EAF3;
-    --card: #FFFFFF;
-    --text: #0F172A;
-    --text-muted: #475569;
-    --border: #B8C4D6;
-    --dot: rgba(100, 116, 139, 0.28);
-    --fail-bg: #FECACA;
-    --revision-bg: #FEF3C7;
-    --revision-text: #92400E;
-    --pass-bg: #EDF8D4;
-    --excel: #217346;
-    --excel-hover: #1A5C38;
+@import url('https://fonts.googleapis.com/css2?family=Onest:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+.stApp { background-color: #EEF0F6 !important; font-family: 'Inter', sans-serif !important; }
+header[data-testid="stHeader"] { display: none; }
+section[data-testid="stSidebar"] { background: #FFFFFF !important; border-right: 1px solid #E4E7F0 !important; }
+.stButton>button {
+    background: #3B5BFC !important; color: #fff !important; border-radius: 12px !important;
+    font-family: 'Onest', sans-serif !important; font-weight: 600 !important;
+    border: none !important; padding: 12px 24px !important;
+    box-shadow: 0 4px 14px rgba(59,91,252,0.30) !important;
 }
-
-html, body, [class*="css"] {
-    font-family: 'DM Sans', sans-serif;
+.stButton>button:hover { opacity: 0.90 !important; }
+/* Базовые стили для кнопок скачивания */
+div[data-testid="stDownloadButton"] > button {
+    border: none !important;
+    border-radius: 12px !important;
+    color: #fff !important;
+    font-family: 'Onest', sans-serif !important;
+    font-weight: 600 !important;
+    padding: 12px 24px !important;
 }
+div[data-testid="stDownloadButton"] > button:hover { opacity: 0.9 !important; }
 
-.stApp {
-    background-color: var(--bg);
-    background-image: radial-gradient(circle, var(--dot) 1px, transparent 1.15px);
-    background-size: 20px 20px;
-    background-attachment: fixed;
-}
-
-[data-testid="stAppViewContainer"] > .main { background: transparent; }
-
-.main .block-container {
-    background: var(--card) !important;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 1.5rem 2rem 2rem 2rem;
-    margin-top: 1rem;
-    margin-bottom: 2rem;
-    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
-    max-width: 1100px;
+/* JSON — синий (primary) */
+div[data-testid="stDownloadButton"] > button[data-testid="stBaseButton-primary"] {
+    background: #3B5BFC !important;
+    box-shadow: 0 4px 14px rgba(59,91,252,0.30) !important;
 }
 
-.app-header-row {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 0.15rem;
+/* Excel — зелёный (secondary) */
+div[data-testid="stDownloadButton"] > button[data-testid="stBaseButton-secondary"] {
+    background: #39E371 !important;
+    box-shadow: 0 4px 14px rgba(57,227,113,0.30) !important;
 }
-.app-header h1 {
-    font-size: 1.75rem;
-    font-weight: 700;
-    color: var(--text);
-    margin: 0;
-    letter-spacing: -0.02em;
+textarea { background: #FFFFFF !important; color: #1A203B !important; border-radius: 12px !important; }
+.stat-card { border-radius: 20px; padding: 24px; color: white; }
+.stat-card-blue { background: #3B5BFC; }
+.stat-card-green { background: #22C55E; }
+.stat-card-coral { background: #F4845F; }
+.stat-title { font-size: 14px; opacity: 0.9; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 500; }
+.stat-value { font-size: 42px; font-weight: 800; margin-top: 4px; font-family: 'Onest', sans-serif; line-height: 1; }
+.stat-sub { font-size: 12px; opacity: 0.8; margin-top: 4px; }
+.creative-card {
+    background: #FFFFFF; border-radius: 20px; padding: 24px; margin-bottom: 24px;
+    box-shadow: 0 1px 3px rgba(17,24,39,0.06), 0 4px 16px rgba(17,24,39,0.04);
 }
-.app-subtitle {
-    color: var(--text-muted);
-    font-size: 0.95rem;
-    margin: 0.35rem 0 1.1rem 0;
-}
-
-[data-testid="stSidebar"] {
-    background-color: #FFFFFF !important;
-    border-right: 1px solid var(--border);
-}
-[data-testid="stSidebar"] > div:first-child {
-    background-color: #FFFFFF !important;
-}
-.sidebar-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--text-muted);
-    margin: 0 0 0.45rem 0;
-}
-.sidebar-about {
-    color: var(--text-muted);
-    font-size: 0.82rem;
-    line-height: 1.5;
-    margin: 0 0 1.25rem 0;
-}
-.sidebar-meta {
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    margin: 0.35rem 0 0 0;
-}
+.creative-card.pass { border-left: 6px solid #22C55E; }
+.creative-card.fail { border-left: 6px solid #EF4444; }
+.creative-card.warn { border-left: 6px solid #F4845F; }
+.card-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
+.card-title-sub { font-size: 11px; color: #9CA3AF; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.card-title-main { font-family: 'Onest', sans-serif; font-weight: 700; font-size: 24px; color: #1A203B; margin-top: 4px; margin-bottom: 12px; }
+.card-score-container { text-align: right; }
+.card-score-label { font-size: 11px; color: #9CA3AF; font-weight: 600; text-transform: uppercase; }
+.card-score-value { font-size: 42px; font-weight: 800; font-family: 'Onest', sans-serif; line-height: 1; }
+.score-pass { color: #22C55E; }
+.score-fail { color: #EF4444; }
+.score-warn { color: #F4845F; }
+.badge { padding: 6px 14px; border-radius: 8px; font-weight: 700; font-size: 11px; text-transform: uppercase; display: inline-block; }
+.badge-pass { background: #F0FDF4; color: #22C55E; border: 1px solid rgba(34,197,94,0.25); }
+.badge-fail { background: #FEF2F2; color: #EF4444; border: 1px solid rgba(239,68,68,0.25); }
+.badge-warn { background: #FEF3EE; color: #F4845F; border: 1px solid rgba(244,132,95,0.25); }
+.metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
+.metric-item { background: #F7F8FC; padding: 16px; border-radius: 14px; }
+.metric-label { font-size: 11px; color: #9CA3AF; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+.metric-value-container { font-size: 28px; font-weight: 700; color: #1A203B; font-family: 'Onest', sans-serif; margin-bottom: 12px; display: flex; align-items: baseline; }
+.metric-sub { font-size: 14px; color: #9CA3AF; font-weight: 500; margin-left: 2px; }
+.metric-value-fail { color: #EF4444; }
+.metric-value-success { color: #22C55E; }
+.progress-bg { height: 6px; background: #E4E7F0; border-radius: 99px; overflow: hidden; width: 100%; }
+.progress-fill { height: 100%; border-radius: 99px; }
+.fill-blue { background: #3B5BFC; }
+.fill-green { background: #22C55E; }
+.fill-red { background: #EF4444; }
+.feedback-text { color: #5A6070; font-size: 14px; line-height: 1.6; margin: 0; }
+.feedback-label { color: #3B5BFC; font-weight: 600; }
+.score-block { background: #EEF1FF; border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+.score-label { font-size: 11px; color: #3B5BFC; font-weight: 600; text-transform: uppercase; margin-bottom: 4px; }
+.score-value { font-size: 32px; font-weight: 800; color: #3B5BFC; font-family: 'Onest', sans-serif; }
+.sidebar-section { margin-top: 24px; margin-bottom: 8px; font-size: 10px; color: #9CA3AF; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+.sidebar-text { font-size: 13px; color: #5A6070; line-height: 1.6; }
 .status-ready {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.4rem 0.8rem;
-    background: var(--pass-bg);
-    border: 1px solid #C5E88A;
-    border-radius: 8px;
-    font-size: 0.85rem;
-    color: var(--text);
-    font-weight: 600;
+    background: #F0FDF4; border: 1px solid rgba(34,197,94,0.25); border-radius: 12px;
+    padding: 12px 14px; font-family: 'Onest', sans-serif; font-weight: 600;
+    color: #22C55E; font-size: 13px; display: flex; align-items: center; gap: 8px;
 }
-.status-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #65A30D;
-    box-shadow: 0 0 0 0 rgba(101, 163, 13, 0.55);
-    animation: status-pulse 1.6s ease-out infinite;
-}
-@keyframes status-pulse {
-    0%   { box-shadow: 0 0 0 0 rgba(101, 163, 13, 0.55); }
-    70%  { box-shadow: 0 0 0 8px rgba(101, 163, 13, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(101, 163, 13, 0); }
-}
-
-.stButton > button[kind="primary"],
-.stButton > button[data-testid="baseButton-primary"] {
-    background-color: var(--accent) !important;
-    color: var(--text) !important;
-    border: 1px solid #B7E85C !important;
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-    padding: 0.55rem 1.35rem !important;
-}
-.stButton > button[kind="primary"]:hover,
-.stButton > button[data-testid="baseButton-primary"]:hover {
-    background-color: var(--accent-hover) !important;
-}
-
-div[data-testid="stHorizontalBlock"] > div:nth-child(1) .stDownloadButton > button {
-    background: #1E293B !important;
-    color: #F8FAFC !important;
-    border: 1.5px solid #0F172A !important;
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-}
-div[data-testid="stHorizontalBlock"] > div:nth-child(2) .stDownloadButton > button {
-    background: var(--excel) !important;
-    color: #FFFFFF !important;
-    border: 1.5px solid var(--excel-hover) !important;
-    border-radius: 8px !important;
-    font-weight: 600 !important;
-}
-
-.stTabs [data-baseweb="tab-list"] { border-bottom: 1px solid var(--border); }
-.stTabs [data-baseweb="tab"] { color: var(--text-muted); font-weight: 500; }
-.stTabs [aria-selected="true"] {
-    color: var(--text) !important;
-    font-weight: 600;
-    border-bottom: 2px solid var(--accent) !important;
-}
-
-.content-card {
-    background: #F8FAFC;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 1rem 1.25rem;
-    margin-bottom: 1rem;
-}
-.section-title {
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: var(--text);
-    margin: 0 0 0.35rem 0;
-}
-.section-hint { color: var(--text-muted); font-size: 0.875rem; margin: 0; }
-.results-placeholder {
-    color: var(--text-muted);
-    font-size: 0.9rem;
-    text-align: center;
-    padding: 2rem 1rem;
-    border: 1.5px dashed var(--border);
-    border-radius: 12px;
-    background: #F8FAFC;
-}
-
-[data-testid="stTextArea"] textarea {
-    background-color: #FFFFFF !important;
-    border: 1.5px solid #94A3B8 !important;
-    border-radius: 8px !important;
-    color: var(--text) !important;
-}
-[data-testid="stTextArea"] label,
-[data-testid="stFileUploader"] label {
-    color: var(--text) !important;
-    font-weight: 600 !important;
-}
-[data-testid="stFileUploader"] {
-    background: #F8FAFC;
-    border: 1.5px solid var(--border);
-    border-radius: 10px;
-    padding: 0.85rem;
-}
-[data-testid="stFileUploaderDropzone"] {
-    background: #FFFFFF !important;
-    border: 1.5px dashed #94A3B8 !important;
-}
-
-/* —— Results: expressive numbers (как в тёмном референсе) —— */
-.result-card {
-    border-radius: 14px;
-    padding: 1.35rem 1.5rem 1.25rem;
-    margin-bottom: 1rem;
-    border: 1px solid transparent;
-}
-.result-card.pass { background: var(--pass-bg); border-color: #B5DF78; }
-.result-card.fail { background: var(--fail-bg); border-color: #F0A8A8; }
-.result-card.revision { background: var(--revision-bg); border-color: #E8C56A; }
-
-.result-layout {
-    display: flex;
-    gap: 1.5rem;
-    align-items: stretch;
-    justify-content: space-between;
-}
-.result-main { flex: 1; min-width: 0; }
-.result-hero {
-    flex: 0 0 auto;
-    min-width: 110px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    justify-content: flex-start;
-    text-align: right;
-    padding-left: 0.5rem;
-}
-.result-top {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    margin-bottom: 1.1rem;
-}
-.result-id {
-    font-weight: 700;
-    font-size: 1.05rem;
-    color: var(--text);
-    letter-spacing: -0.01em;
-}
-.badge {
-    display: inline-block;
-    padding: 0.3rem 0.7rem;
-    border-radius: 6px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-}
-.badge.pass { background: var(--accent); color: var(--text); }
-.badge.fail { background: #F87171; color: #7F1D1D; }
-.badge.revision { background: #FCD34D; color: var(--revision-text); }
-
-.metrics-row {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1.25rem;
-    margin-bottom: 1rem;
-}
-.metric {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-}
-.metric-label {
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-muted);
-    font-weight: 600;
-}
-.metric-num {
-    font-size: 2.15rem;
-    font-weight: 700;
-    color: var(--text);
-    line-height: 1;
-    letter-spacing: -0.03em;
-}
-.metric-num span {
-    font-size: 0.95rem;
-    font-weight: 500;
-    color: var(--text-muted);
-    margin-left: 0.1rem;
-}
-.metric-bar {
-    height: 5px;
-    border-radius: 99px;
-    background: rgba(15, 23, 42, 0.1);
-    margin-top: 0.35rem;
-    overflow: hidden;
-}
-.metric-bar > i {
-    display: block;
-    height: 100%;
-    border-radius: 99px;
-    background: linear-gradient(90deg, #64748B, #0F172A);
-}
-.result-card.pass .metric-bar > i {
-    background: linear-gradient(90deg, #A8D94A, #65A30D);
-}
-.result-card.revision .metric-bar > i {
-    background: linear-gradient(90deg, #FCD34D, #D97706);
-}
-.result-card.fail .metric-bar > i {
-    background: linear-gradient(90deg, #FCA5A5, #DC2626);
-}
-
-.hero-label {
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-    font-weight: 600;
-    margin-bottom: 0.2rem;
-}
-.hero-num {
-    font-size: 3.75rem;
-    font-weight: 700;
-    color: var(--text);
-    line-height: 0.92;
-    letter-spacing: -0.05em;
-}
-
-.feedback-text {
-    font-size: 0.92rem;
-    color: var(--text);
-    line-height: 1.5;
-    margin: 0;
-    opacity: 0.92;
-}
-
-/* Expander заметнее */
-div[data-testid="stExpander"] {
-    background: #F1F5F9;
-    border: 1px solid var(--border) !important;
-    border-radius: 8px;
-    margin-top: 0.35rem;
-}
-div[data-testid="stExpander"] summary,
-div[data-testid="stExpander"] p {
-    font-weight: 600 !important;
-    color: var(--text) !important;
-}
-
-#MainMenu { visibility: hidden; }
-footer { visibility: hidden; }
-header[data-testid="stHeader"] {
-    background: transparent !important;
-}
-[data-testid="stToolbar"] { display: none !important; }
-
-/* Нативная кнопка сайдбара, если Streamlit её рисует */
-[data-testid="collapsedControl"],
-[data-testid="stSidebarCollapsedControl"],
-[data-testid="stExpandSidebarButton"] {
-    display: flex !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    z-index: 999999 !important;
-}
-
-@media (max-width: 720px) {
-    .result-layout { flex-direction: column; }
-    .result-hero { align-items: flex-start; text-align: left; }
-    .hero-num { font-size: 3rem; }
-    .metrics-row { grid-template-columns: 1fr; gap: 0.85rem; }
-}
+.status-dot { width: 8px; height: 8px; background: #22C55E; border-radius: 50%; }
 </style>
-""",
-    unsafe_allow_html=True,
-)
+""", unsafe_allow_html=True)
 
+if 'results' not in st.session_state:
+    st.session_state['results'] = None
 
-def _render_sidebar_controls(key_prefix: str) -> str:
-    st.markdown('<p class="sidebar-label">О продукте</p>', unsafe_allow_html=True)
-    st.markdown(
-        '<p class="sidebar-about">'
-        "Проверяет креативы на соответствие брифу: бренд, ограничения и ясность сообщения. "
-        "Подходит для быстрой приёмки перед запуском."
-        "</p>",
-        unsafe_allow_html=True,
-    )
-    st.markdown('<p class="sidebar-label">Модель</p>', unsafe_allow_html=True)
-    idx = (
-        MODELS.index(st.session_state.model_option)
-        if st.session_state.model_option in MODELS
-        else 0
-    )
-    choice = st.selectbox(
-        "Модель",
-        MODELS,
-        index=idx,
-        label_visibility="collapsed",
-        key=f"{key_prefix}_model",
-    )
-    st.session_state.model_option = choice
-    st.markdown(
-        f'<p class="sidebar-meta">Инференс: Ollama · {choice}</p>',
-        unsafe_allow_html=True,
-    )
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown('<p class="sidebar-label">Статус</p>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="status-ready"><span class="status-dot"></span>готов</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        f'<p class="sidebar-meta">{datetime.now().strftime("%d.%m.%Y")}</p>',
-        unsafe_allow_html=True,
-    )
-    return choice
-
-
+# ==========================================
+# САЙДБАР — структура СТАТИЧНА (ничего не появляется/не исчезает)
+# ==========================================
 with st.sidebar:
-    model_option = _render_sidebar_controls("sidebar")
+    st.markdown('<div style="font-family: \'Onest\', sans-serif; font-weight: 800; font-size: 22px; color: #1A203B; margin-bottom: 24px;">Creative<span style="color: #3B5BFC;">Audit</span> <span style="background: #EEF0F6; padding: 4px 10px; border-radius: 8px; font-size: 12px; color: #5A6070; font-weight: 500; margin-left: 8px;">v1.0</span></div>', unsafe_allow_html=True)
 
-# Явная кнопка «☰» — открывает сайдбар через JS (нативный контрол часто пропадает)
-components.html(
-    """
-<div style="font-family: 'DM Sans', sans-serif;">
-  <button id="open-sb" style="
-    display:inline-flex;align-items:center;gap:8px;
-    height:40px;padding:0 14px;border-radius:8px;
-    border:1.5px solid #B8C4D6;background:#fff;color:#0F172A;
-    font-weight:600;font-size:14px;cursor:pointer;
-    box-shadow:0 1px 3px rgba(15,23,42,.08);
-  ">☰ Меню</button>
-</div>
-<script>
-(function() {
-  const btn = document.getElementById('open-sb');
-  if (!btn) return;
-  btn.addEventListener('click', function() {
-    const doc = window.parent.document;
-    const selectors = [
-      '[data-testid="stSidebarCollapsedControl"]',
-      '[data-testid="collapsedControl"]',
-      '[data-testid="stExpandSidebarButton"]',
-      'button[kind="header"]',
-      'button[kind="headerNoPadding"]',
-      '[data-testid="stBaseButton-header"]',
-      '[data-testid="stBaseButton-headerNoPadding"]'
-    ];
-    for (const sel of selectors) {
-      const el = doc.querySelector(sel);
-      if (el) { el.click(); return; }
-    }
-    const section = doc.querySelector('section[data-testid="stSidebar"]');
-    if (section) {
-      section.style.transform = 'none';
-      section.style.visibility = 'visible';
-      section.style.display = 'block';
-      section.style.minWidth = '21rem';
-      section.style.width = '21rem';
-      section.setAttribute('aria-expanded', 'true');
-    }
-  });
-})();
-</script>
-""",
-    height=52,
-)
+    if st.session_state['results'] is not None:
+        _r = st.session_state['results'].results
+        _avg = sum(x.total_score for x in _r) / len(_r) if _r else 0.0
+        _avg_text = f"{_avg:.1f}"
+    else:
+        _avg_text = "—"
 
-# Дубль настроек в popover — если сайдбар снова скроется
-hdr_l, hdr_r = st.columns([0.82, 0.18])
-with hdr_l:
-    st.markdown(
-        """
-<div class="app-header"><h1>Creative Audit</h1></div>
-<p class="app-subtitle">Проверка креативов на соответствие брифу</p>
-""",
-        unsafe_allow_html=True,
-    )
-with hdr_r:
-    with st.popover("☰ Настройки"):
-        model_option = _render_sidebar_controls("popover")
+    st.markdown(f'<div class="score-block"><div class="score-label">Средний балл</div><div class="score-value">{_avg_text}</div></div>', unsafe_allow_html=True)
 
+    st.markdown('<div class="sidebar-section">Как использовать</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sidebar-text">1. Выберите модель<br>2. Загрузите файлы JSON<br>3. Или введите текст во вкладке «Свободный ввод»<br>4. Нажмите «Запустить проверку»</div>', unsafe_allow_html=True)
 
-def _verdict_class(verdict: str) -> str:
-    if verdict == "PASS":
-        return "pass"
-    if verdict == "FAIL":
-        return "fail"
-    return "revision"
+    st.markdown('<div class="sidebar-section">Модель</div>', unsafe_allow_html=True)
+    model_option = st.selectbox("Модель", ["qwen2.5:7b", "qwen2.5:14b", "llama3.2:3b"], index=0, label_visibility="collapsed")
 
+    st.markdown('<div class="sidebar-section">Статус</div>', unsafe_allow_html=True)
+    today = datetime.now().strftime('%d.%m.%Y')
+    st.markdown(f'<div class="status-ready"><div class="status-dot"></div>ГОТОВ<span style="margin-left: auto; color: #9CA3AF; font-weight: 400; font-size: 12px;">{today}</span></div>', unsafe_allow_html=True)
 
-def _verdict_label(verdict: str) -> str:
-    if verdict == "NEEDS_REVISION":
-        return "NEEDS REVISION"
-    return verdict
-
-
-def _fmt_score(value) -> str:
-    try:
-        return f"{float(value):.1f}"
-    except (TypeError, ValueError):
-        return str(value)
-
-
-def display_results(results: EvaluationResponse):
-    for res in results.results:
-        vclass = _verdict_class(res.verdict)
-        label = _verdict_label(res.verdict)
-        ba, cc, mc = res.brand_alignment, res.constraint_compliance, res.message_clarity
-        st.markdown(
-            f"""
-<div class="result-card {vclass}">
-  <div class="result-layout">
-    <div class="result-main">
-      <div class="result-top">
-        <span class="result-id">{res.creative_id}</span>
-        <span class="badge {vclass}">{label}</span>
-      </div>
-      <div class="metrics-row">
-        <div class="metric">
-          <span class="metric-label">Бренд</span>
-          <div class="metric-num">{ba}<span>/10</span></div>
-          <div class="metric-bar"><i style="width:{ba * 10}%"></i></div>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Ограничения</span>
-          <div class="metric-num">{cc}<span>/10</span></div>
-          <div class="metric-bar"><i style="width:{cc * 10}%"></i></div>
-        </div>
-        <div class="metric">
-          <span class="metric-label">Ясность</span>
-          <div class="metric-num">{mc}<span>/10</span></div>
-          <div class="metric-bar"><i style="width:{mc * 10}%"></i></div>
-        </div>
-      </div>
-      <p class="feedback-text">{res.feedback}</p>
-    </div>
-    <div class="result-hero">
-      <span class="hero-label">Балл</span>
-      <div class="hero-num">{_fmt_score(res.total_score)}</div>
-    </div>
-  </div>
-</div>
-""",
-            unsafe_allow_html=True,
-        )
-        with st.expander("Исходный JSON"):
-            st.json(res.model_dump())
-
+# ==========================================
+# ШАПКА + ВКЛАДКИ (всегда на месте)
+# ==========================================
+st.markdown('<h1 style="font-family: \'Onest\', sans-serif; font-weight: 800; color: #1A203B; margin-bottom: 4px;">Creative Audit</h1>', unsafe_allow_html=True)
+st.markdown('<p style="color: #5A6070; font-size: 16px; margin-top: 0; margin-bottom: 24px;">Проверка креативов на соответствие брифу</p>', unsafe_allow_html=True)
 
 tab1, tab2, tab3 = st.tabs(["Загрузка файлов", "Тестовый пример", "Свободный ввод"])
 
 with tab1:
-    st.markdown(
-        """
-<div class="content-card">
-  <p class="section-title">Загрузка файлов</p>
-  <p class="section-hint">Загрузите JSON-файлы брифа и креативов</p>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
     col1, col2 = st.columns(2)
-
     with col1:
-        brief_file = st.file_uploader("Бриф (JSON)", type=["json"], key="brief_uploader")
-        brief_data = None
-        if brief_file:
-            try:
-                brief_data = json.load(brief_file)
-                st.success("Бриф загружен")
-            except json.JSONDecodeError:
-                st.error("Невалидный JSON в файле брифа")
-
+        st.markdown('<div style="font-size: 14px; color: #1A203B; margin-bottom: 8px; font-weight: 600;">Бриф (JSON)</div>', unsafe_allow_html=True)
+        brief_file = st.file_uploader("Бриф", type=["json"], key="brief_upload", label_visibility="collapsed")
     with col2:
-        creatives_file = st.file_uploader(
-            "Креативы (JSON)", type=["json"], key="creatives_uploader"
-        )
-        creatives_data = None
-        if creatives_file:
-            try:
-                creatives_data = json.load(creatives_file)
-                st.success(f"Креативы загружены: {len(creatives_data)} шт.")
-            except json.JSONDecodeError:
-                st.error("Невалидный JSON в файле креативов")
-            except TypeError:
-                st.error("Файл креативов должен быть JSON-массивом")
-
-    if st.button("Запустить проверку", type="primary", key="run_upload"):
-        if brief_data and creatives_data:
-            with st.spinner("Проверяем креативы…"):
+        st.markdown('<div style="font-size: 14px; color: #1A203B; margin-bottom: 8px; font-weight: 600;">Креативы (JSON)</div>', unsafe_allow_html=True)
+        creatives_file = st.file_uploader("Креативы", type=["json"], key="creatives_upload", label_visibility="collapsed")
+    if st.button("Запустить проверку", type="primary", use_container_width=True, key="btn_1"):
+        if brief_file and creatives_file:
+            with st.spinner("Анализируем креативы..."):
                 try:
-                    results = evaluate_creatives(
-                        brief_data, creatives_data, model_name=model_option
-                    )
-                    st.session_state["results"] = results
-                    st.rerun()
-                except ConnectionError as e:
-                    st.error(f"Ошибка соединения с Ollama: {e}")
+                    st.session_state['results'] = evaluate_creatives(json.load(brief_file), json.load(creatives_file), model_name=model_option)
                 except Exception as e:
                     st.error(f"Ошибка: {e}")
         else:
-            st.warning("Загрузите оба файла перед запуском.")
+            st.warning("Загрузите оба файла перед запуском")
 
 with tab2:
-    st.markdown(
-        """
-<div class="content-card">
-  <p class="section-title">Тестовый пример</p>
-  <p class="section-hint">Готовые данные из проекта — бриф и креативы из data/raw/</p>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
-    BASE_DIR = Path(__file__).parent.parent
-    try:
-        with open(BASE_DIR / "data" / "raw" / "sample_brief.json", "r", encoding="utf-8") as f:
-            default_brief = json.load(f)
-        with open(
-            BASE_DIR / "data" / "raw" / "sample_creatives.json", "r", encoding="utf-8"
-        ) as f:
-            default_creatives = json.load(f)
-        st.caption(
-            f"Бриф и {len(default_creatives)} креативов готовы к проверке."
-        )
-    except FileNotFoundError:
-        st.error("Не найдены тестовые данные в папке data/raw/")
-        default_brief, default_creatives = {}, []
-
-    if st.button("Запустить проверку", type="primary", key="run_sample"):
-        with st.spinner("Проверяем креативы…"):
-            try:
-                results = evaluate_creatives(
-                    default_brief, default_creatives, model_name=model_option
-                )
-                st.session_state["results"] = results
-                st.rerun()
-            except ConnectionError as e:
-                st.error(f"Ошибка соединения: {e}")
-            except Exception as e:
-                st.error(f"Ошибка: {e}")
+    if st.button("Запустить проверку тестовых данных", type="primary", use_container_width=True, key="btn_2"):
+        BASE_DIR = Path(__file__).parent.parent
+        try:
+            with open(BASE_DIR / "data" / "raw" / "sample_brief.json", "r", encoding="utf-8") as f:
+                default_brief = json.load(f)
+            with open(BASE_DIR / "data" / "raw" / "sample_creatives.json", "r", encoding="utf-8") as f:
+                default_creatives = json.load(f)
+            with st.spinner("Анализируем..."):
+                st.session_state['results'] = evaluate_creatives(default_brief, default_creatives, model_name=model_option)
+        except FileNotFoundError:
+            st.error("Тестовые данные не найдены в папке data/raw/")
 
 with tab3:
-    st.markdown(
-        """
-<div class="content-card">
-  <p class="section-title">Свободный ввод</p>
-  <p class="section-hint">Вставьте текст технического задания и описания креативов. Каждый креатив — с новой строки.</p>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
-
-    raw_brief_text = st.text_area(
-        "Техническое задание",
-        height=150,
-        placeholder="Нам нужен баннер. Цель — привлечь зумеров. Главное сообщение: доставка за 15 минут. Не использовать стоковые фото. Цвета: зелёный и белый.",
-    )
-
-    raw_creatives_text = st.text_area(
-        "Описания креативов",
-        height=150,
-        placeholder="Креатив 1: Зелёный фон, надпись «15 минут», фото реального курьера.\nКреатив 2: Белый фон, стоковое фото семьи, текст «Мы любим вас».",
-    )
-
-    if st.button("Структурировать и проверить", type="primary", key="run_raw"):
+    raw_brief_text = st.text_area("Бриф / ТЗ", height=120, placeholder="Пример: 'Нужен баннер для зумеров. Цвета: зеленый и белый. Важно: не использовать стоковые фото.'")
+    raw_creatives_text = st.text_area("Описания креативов", height=120, placeholder="Пример:\n- Креатив 1: Зеленый фон, фото реального курьера.\n- Креатив 2: Стоковая фотография улыбающейся семьи.")
+    if st.button("Структурировать и оценить", type="primary", use_container_width=True, key="btn_3"):
         if raw_brief_text.strip() and raw_creatives_text.strip():
-            with st.spinner("Структурируем текст…"):
-                try:
-                    structured_brief, structured_creatives = preprocess_raw_input(
-                        raw_brief_text, raw_creatives_text, model_name=model_option
-                    )
-
-                    with st.expander("Извлечённая структура", expanded=True):
-                        st.json(
-                            {"brief": structured_brief, "creatives": structured_creatives}
-                        )
-
-                    with st.spinner("Проверяем креативы…"):
-                        results = evaluate_creatives(
-                            structured_brief,
-                            structured_creatives,
-                            model_name=model_option,
-                        )
-                        st.session_state["results"] = results
-                        st.rerun()
-
-                except ValueError as e:
-                    st.error(f"Ошибка структурирования: {e}")
-                except ConnectionError as e:
-                    st.error(f"Ошибка соединения с Ollama: {e}")
-                except Exception as e:
-                    st.error(f"Ошибка: {e}")
+            try:
+                with st.spinner("Шаг 1: Структурируем текст..."):
+                    structured_brief, structured_creatives = preprocess_raw_input(raw_brief_text, raw_creatives_text, model_name=model_option)
+                with st.expander("Показать извлеченную структуру", expanded=True):
+                    st.json({"brief": structured_brief, "creatives": structured_creatives})
+                with st.spinner("Шаг 2: Оцениваем..."):
+                    st.session_state['results'] = evaluate_creatives(structured_brief, structured_creatives, model_name=model_option)
+            except Exception as e:
+                st.error(f"Ошибка: {e}")
         else:
-            st.warning("Заполните оба текстовых поля.")
+            st.warning("Заполните оба текстовых поля")
 
-if "results" in st.session_state:
-    st.markdown("---")
-    st.markdown('<p class="section-title">Результаты</p>', unsafe_allow_html=True)
-    display_results(st.session_state["results"])
+# ==========================================
+# СЕКЦИЯ РЕЗУЛЬТАТОВ — всегда на месте (стабильное дерево DOM)
+# ==========================================
+st.divider()
 
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown(
-        '<p class="section-title" style="font-size:0.95rem;">Экспорт</p>',
-        unsafe_allow_html=True,
-    )
+if st.session_state['results'] is None:
+    st.info("Результатов пока нет. Запустите проверку в одной из вкладок выше.")
+else:
+    results_data = st.session_state['results']
+    total = len(results_data.results)
+    passed = sum(1 for r in results_data.results if r.verdict == "PASS")
+    pass_rate = (passed / total * 100) if total > 0 else 0
+    avg_score = sum(r.total_score for r in results_data.results) / total if total > 0 else 0
 
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    base_filename = f"evaluation_results_{timestamp}"
+    # ВНИМАНИЕ: все теги прижаты к левому краю, иначе Markdown сочтет это кодом
+    st.markdown(f"""<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 32px;">
+<div class="stat-card stat-card-blue">
+<div class="stat-title">Проверено</div>
+<div class="stat-value">{total}</div>
+</div>
+<div class="stat-card stat-card-green">
+<div class="stat-title">Прошли</div>
+<div class="stat-value">{int(pass_rate)}%</div>
+<div class="stat-sub">Pass Rate</div>
+</div>
+<div class="stat-card stat-card-coral">
+<div class="stat-title">Средний балл</div>
+<div class="stat-value">{avg_score:.1f}</div>
+<div class="stat-sub">Avg. Score</div>
+</div>
+</div>
+<h2 style="font-family: 'Onest', sans-serif; color: #1A203B; margin-bottom: 24px;">Результаты ({total} креативов)</h2>""", unsafe_allow_html=True)
 
-    col1, col2 = st.columns(2)
+    for idx, res in enumerate(results_data.results, 1):
+        if res.verdict == "PASS":
+            card_class, score_class, badge_class, verdict_text = "pass", "score-pass", "badge-pass", "PASS"
+        elif res.verdict == "FAIL":
+            card_class, score_class, badge_class, verdict_text = "fail", "score-fail", "badge-fail", "FAIL"
+        else:
+            card_class, score_class, badge_class, verdict_text = "warn", "score-warn", "badge-warn", "NEEDS_REVISION"
 
-    with col1:
-        json_data = st.session_state["results"].model_dump_json(
-            indent=2, ensure_ascii=False
-        )
+        brand_pct = (res.brand_alignment / 10) * 100
+        constraint_pct = (res.constraint_compliance / 10) * 100
+        clarity_pct = (res.message_clarity / 10) * 100
+        constraint_val_class = "metric-value-success" if res.constraint_compliance == 10 else "metric-value-fail"
+        constraint_fill_class = "fill-green" if res.constraint_compliance == 10 else "fill-red"
+
+        # ВНИМАНИЕ: теги прижаты к левому краю. НЕ форматируй этот блок автоотступами!
+        st.markdown(f"""<div class="creative-card {card_class}">
+<div class="card-header">
+<div>
+<div class="card-title-sub">КРЕАТИВ №{idx}</div>
+<div class="card-title-main">{res.creative_id}</div>
+<span class="badge {badge_class}">{verdict_text}</span>
+</div>
+<div class="card-score-container">
+<div class="card-score-label">БАЛЛ</div>
+<div class="card-score-value {score_class}">{res.total_score:.1f}</div>
+</div>
+</div>
+<div class="metrics-grid">
+<div class="metric-item">
+<div class="metric-label">БРЕНД</div>
+<div class="metric-value-container">{res.brand_alignment}<span class="metric-sub">/10</span></div>
+<div class="progress-bg"><div class="progress-fill fill-blue" style="width: {brand_pct}%;"></div></div>
+</div>
+<div class="metric-item">
+<div class="metric-label">ОГРАНИЧЕНИЯ</div>
+<div class="metric-value-container {constraint_val_class}">{res.constraint_compliance}<span class="metric-sub">/10</span></div>
+<div class="progress-bg"><div class="progress-fill {constraint_fill_class}" style="width: {constraint_pct}%;"></div></div>
+</div>
+<div class="metric-item">
+<div class="metric-label">ЯСНОСТЬ</div>
+<div class="metric-value-container">{res.message_clarity}<span class="metric-sub">/10</span></div>
+<div class="progress-bg"><div class="progress-fill fill-blue" style="width: {clarity_pct}%;"></div></div>
+</div>
+</div>
+<p class="feedback-text"><span class="feedback-label">Фидбек:</span> {res.feedback}</p>
+</div>""", unsafe_allow_html=True)
+
+    col_btn1, col_btn2, _ = st.columns([1, 1, 3])
+    timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+    
+    with col_btn1:
         st.download_button(
-            label="Скачать JSON",
-            data=json_data,
-            file_name=f"{base_filename}.json",
+            "Скачать JSON",
+            data=results_data.model_dump_json(indent=2, ensure_ascii=False),
+            file_name=f"evaluation_results_{timestamp}.json",
             mime="application/json",
             use_container_width=True,
-            key="dl_json",
+            type="primary",  # <-- делаем кнопку синей
+            key="dl_json"
         )
-
-    with col2:
-        results_list = [r.model_dump() for r in st.session_state["results"].results]
-        df = pd.DataFrame(results_list)
-
+    
+    with col_btn2:
+        df = pd.DataFrame([r.model_dump() for r in results_data.results])
         output = io.BytesIO()
-        with pd.ExcelWriter(output, engine="openpyxl") as writer:
-            df.to_excel(writer, index=False, sheet_name="Results")
-
+        with pd.ExcelWriter(output, engine='openpyxl') as writer:
+            df.to_excel(writer, index=False, sheet_name='Results')
         st.download_button(
-            label="Скачать Excel",
+            "Скачать Excel",
             data=output.getvalue(),
-            file_name=f"{base_filename}.xlsx",
+            file_name=f"evaluation_results_{timestamp}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             use_container_width=True,
-            key="dl_excel",
+            # type="primary" НЕ добавляем — она будет secondary (зелёная по CSS)
+            key="dl_excel"
         )
-else:
-    st.markdown(
-        '<div class="results-placeholder">Результаты появятся здесь</div>',
-        unsafe_allow_html=True,
-    )
