@@ -1,6 +1,4 @@
-Вот полностью переписанный README на английском. Сохранил всю техническую суть, усилил инженерный тон (как любят на HN) и обновил ссылку под новый ник `strelok25-dev`.
 
-```markdown
 # CreativeAudit
 
 **Automated ad creative evaluation against a brief using a local LLM.**
